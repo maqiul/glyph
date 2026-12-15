@@ -18,8 +18,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: node scripts/check-version.mjs
-      # 固定到项目验证过的工具链：裸 @stable 会跟到更新的 rustc，导致 cargo check 在全平台失败
+      # 固定到项目验证过的工具链：裸 @stable 会跟到更新的 rustc，导致 cargo check 在全平台失败。
+      # 显式装 rustfmt/clippy：新下载的 toolchain 默认不带这两个组件，否则 cargo fmt / clippy 报 "not installed"。
       - uses: dtolnay/rust-toolchain@1.100.1
+        with:
+          components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: apps/glyph-gpui
