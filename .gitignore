@@ -38,9 +38,10 @@ __screenshots__/
 # Vite
 *.timestamp-*-*.mjs
 
-# Rust / Tauri build artifacts
-src-tauri/target/
-src-tauri/gen/schemas/
+# Rust build artifacts
+target/
+legacy/tauri-vue/src-tauri/target/
+legacy/tauri-vue/src-tauri/gen/schemas/
 Gen/
 
 # updater signing keys — NEVER commit

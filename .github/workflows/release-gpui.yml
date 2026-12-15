@@ -1,0 +1,112 @@
+name: release-gpui
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: node scripts/check-version.mjs
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/glyph-gpui
+      - run: cargo build --release -p glyph-gpui
+      - name: Package
+        shell: pwsh
+        run: ./scripts/package-windows.ps1 -Version ("${{ github.ref_name }}" -replace '^v','') -TargetTriple x86_64-pc-windows-msvc
+      - uses: actions/upload-artifact@v4
+        with:
+          name: glyph-windows
+          path: |
+            target/glyph-v*.zip*
+            target/glyph-v*.exe*
+
+  macos:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - run: node scripts/check-version.mjs
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/glyph-gpui
+      - run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
+      - run: cargo build --release -p glyph-gpui --target aarch64-apple-darwin
+      - run: cargo build --release -p glyph-gpui --target x86_64-apple-darwin
+      - name: Create universal binary
+        run: |
+          mkdir -p target/universal-apple-darwin/release
+          lipo -create target/aarch64-apple-darwin/release/glyph-gpui target/x86_64-apple-darwin/release/glyph-gpui -output target/universal-apple-darwin/release/glyph-gpui
+      - name: Package
+        run: |
+          VERSION="${{ github.ref_name }}"
+          VERSION="${VERSION#v}"
+          bash scripts/package-macos.sh "$VERSION" target/universal-apple-darwin/release/glyph-gpui
+          cp "target/glyph-v$VERSION-universal-apple-darwin.zip" "target/glyph-v$VERSION-aarch64-apple-darwin.zip"
+          cp "target/glyph-v$VERSION-universal-apple-darwin.zip" "target/glyph-v$VERSION-x86_64-apple-darwin.zip"
+          for archive in target/glyph-v$VERSION-*.zip; do
+            (cd target && sha256sum "$(basename "$archive")" > "$(basename "$archive").sha256")
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: glyph-macos
+          path: |
+            target/glyph-v*.zip*
+            target/glyph-v*.dmg*
+
+  linux:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: node scripts/check-version.mjs
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/glyph-gpui
+      - name: Install native dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libxkbcommon-dev libwayland-dev libxcb1-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libspa-0.2-dev libssl-dev pkg-config clang cmake dpkg-dev
+      - run: cargo build --release -p glyph-gpui
+      - name: Package
+        run: |
+          VERSION="${{ github.ref_name }}"
+          VERSION="${VERSION#v}"
+          bash scripts/package-linux.sh "$VERSION" x86_64-unknown-linux-gnu target/release/glyph-gpui
+          bash scripts/package-deb.sh "$VERSION" x86_64-unknown-linux-gnu target/release/glyph-gpui
+      - uses: actions/upload-artifact@v4
+        with:
+          name: glyph-linux
+          path: |
+            target/glyph-v*.tar.gz*
+            target/glyph_*.deb*
+
+  release:
+    needs: [windows, macos, linux]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - name: Aggregate checksums
+        run: |
+          cd artifacts
+          find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            artifacts/**/*.zip
+            artifacts/**/*.tar.gz
+            artifacts/**/*.exe
+            artifacts/**/*.dmg
+            artifacts/**/*.deb
+            artifacts/**/*.sha256
+            artifacts/**/SHA256SUMS
