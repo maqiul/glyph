@@ -8,7 +8,7 @@ authors.workspace = true
 
 [dependencies]
 glyph-core.workspace = true
-glyph-services.workspace = true
+glyph-services = { workspace = true, default-features = false }
 glyph-ui.workspace = true
 glyph-platform.workspace = true
 gpui.workspace = true
@@ -16,6 +16,13 @@ gpui-widgets.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 anyhow = "1"
+
+# 默认开启本地 OCR / 屏幕捕获（发布与开发构建均完整包含）。
+# CI 用 --no-default-features 关闭这两个转发，从而跳过 ONNX/ort、xcap→libspa/PipeWire 的原生编译。
+[features]
+default = ["ocr", "screenshot"]
+ocr = ["glyph-services/local-ocr"]
+screenshot = ["glyph-services/xcap-capture"]
 
 [lints]
 workspace = true

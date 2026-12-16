@@ -12,7 +12,7 @@ serde_json.workspace = true
 thiserror.workspace = true
 chardetng = "0.1"
 encoding_rs = "0.8"
-xcap = { version = "0.9", features = ["image"] }
+xcap = { version = "0.9", features = ["image"], optional = true }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 imageproc = { version = "0.27", default-features = false, features = ["text"] }
 ab_glyph = "0.2"
@@ -32,10 +32,17 @@ chrono = "0.4"
 uuid = { version = "1", features = ["v4"] }
 
 [target.'cfg(not(target_os = "macos"))'.dependencies]
-oar-ocr = { version = "0.9", features = ["auto-download"] }
+oar-ocr = { version = "0.9", features = ["auto-download"], optional = true }
 
 [target.'cfg(target_os = "macos")'.build-dependencies]
 cc = "1"
+
+# 本地 OCR(ONNX/ort) 与屏幕捕获(xcap→libspa/PipeWire) 是跨平台原生重依赖。
+# 默认开启以覆盖日常开发/发布构建；CI 用 --no-default-features 跳过它们的编译校验。
+[features]
+default = ["local-ocr", "xcap-capture"]
+local-ocr = ["dep:oar-ocr"]
+xcap-capture = ["dep:xcap"]
 
 [lints]
 workspace = true

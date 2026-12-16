@@ -15,7 +15,7 @@ use base64::{Engine as _, engine::general_purpose::STANDARD};
 
 use crate::error::GlyphError;
 
-extern "C" {
+unsafe extern "C" {
     /// 识别图片字节，成功返回换行拼接的 UTF-8 文本（需 `glyph_ocr_free` 释放）；
     /// 失败返回 NULL，并把错误信息写入 `out_error`（同样需释放）。
     fn glyph_ocr_recognize(

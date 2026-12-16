@@ -32,9 +32,11 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libxkbcommon-dev libwayland-dev libxcb1-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libspa-0.2-dev libssl-dev pkg-config clang cmake
       - run: cargo fmt --all -- --check
-      - run: cargo check --workspace
-      - run: cargo clippy --workspace --all-targets -- -D warnings
-      - run: cargo test -p glyph-core -p glyph-services --lib -- --skip ocr_engine_builds_and_predicts
+      # --no-default-features：跳过 OCR(ONNX/ort) 与截图(xcap→libspa/PipeWire) 原生后端，
+      # 这些依赖在干净 runner 上构建脆弱；发布构建仍走默认全特性（见 release-gpui.yml）。
+      - run: cargo check --workspace --no-default-features
+      - run: cargo clippy --workspace --all-targets --no-default-features -- -D warnings
+      - run: cargo test -p glyph-core -p glyph-services --lib --no-default-features -- --skip ocr_engine_builds_and_predicts
       - run: bash -n scripts/package-macos.sh scripts/package-linux.sh scripts/package-deb.sh
       - name: Validate Windows packaging script
         if: runner.os == 'Windows'

@@ -8,7 +8,7 @@ authors.workspace = true
 
 [dependencies]
 glyph-core.workspace = true
-glyph-services.workspace = true
+glyph-services = { workspace = true, default-features = false }
 glyph-platform.workspace = true
 gpui.workspace = true
 gpui_platform.workspace = true
