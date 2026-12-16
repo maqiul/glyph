@@ -18,7 +18,19 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: apps/glyph-gpui
-      - run: cargo build --release -p glyph-gpui
+      # ort-sys(rc.13) 的 copy-dylibs 会把 pyke 静态包里的 DirectML.dll 从缓存盘(C 盘)软链到
+      # target 盘(D 盘)；托管 runner 无开发者模式时 symlink 失败→回退 fs::copy→NotFound panic
+      # （dynamic_link.rs:42）。开启开发者模式让跨盘 symlink 成立，走本地已验证的同一条成功路径。
+      - name: Enable Windows Developer Mode
+        shell: pwsh
+        run: |
+          reg add "HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock" /t REG_DWORD /f /v "AllowDevelopmentWithoutDevLicense" /d "1"
+      - name: Build (release)
+        env:
+          # 把 pyke onnxruntime 缓存挪到与 target 同盘(D)，即使 symlink 仍失败，回退的 fs::copy
+          # 也变成同盘拷贝，避开 C→D 跨盘那条会 NotFound panic 的路径。
+          ORT_CACHE_DIR: ${{ github.workspace }}\target\ort-cache
+        run: cargo build --release -p glyph-gpui
       - name: Package
         shell: pwsh
         run: ./scripts/package-windows.ps1 -Version ("${{ github.ref_name }}" -replace '^v','') -TargetTriple x86_64-pc-windows-msvc
@@ -30,7 +42,8 @@ jobs:
             target/glyph-v*.exe*
 
   macos:
-    runs-on: macos-14
+    # macos-14 标签在本账号会被秒级 cancel(拿不到 runner)；CI 里 macos-latest 实测可用。
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
       - run: node scripts/check-version.mjs
@@ -63,18 +76,31 @@ jobs:
             target/glyph-v*.dmg*
 
   linux:
-    runs-on: ubuntu-22.04
+    # xcap 0.9 → libspa 0.10.1 假设 PipeWire ≥ 1.2 的 C 头；ubuntu-22.04(0.3.48)/24.04(1.0.5) 均太旧
+    # （加 libpipewire-0.3-dev 仍编不过）。fedora:41 自带 PipeWire 1.2，用它作构建容器绕开版本冲突。
+    runs-on: ubuntu-24.04
+    container:
+      image: fedora:41
     steps:
       - uses: actions/checkout@v4
+      - name: Install build + native dependencies (dnf)
+        run: |
+          # 容器以 root 运行，无需 sudo。nodejs/curl 供 check-version.mjs 与 rust-toolchain 使用；
+          # clang/llvm 供 libspa-sys 的 bindgen；xkbcommon/wayland/xcb/x11/alsa/fontconfig 供 GPUI；
+          # pipewire-devel 供 xcap→libspa；mesa-libgbm/libdrm 供 softbuffer→gbm；dpkg 供 .deb 打包；binutils/xz 辅助。
+          dnf install -y \
+            git which curl wget file tar gcc gcc-c++ make pkgconf-pkg-config nodejs \
+            clang clang-libs llvm cmake \
+            openssl-devel libxkbcommon-devel wayland-devel libxcb-devel \
+            libX11-devel mesa-libgbm-devel libdrm-devel \
+            alsa-lib-devel fontconfig-devel freetype-devel \
+            pipewire-devel \
+            binutils xz dpkg
       - run: node scripts/check-version.mjs
       - uses: dtolnay/rust-toolchain@1.100.1
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: apps/glyph-gpui
-      - name: Install native dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libxkbcommon-dev libwayland-dev libxcb1-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libspa-0.2-dev libssl-dev pkg-config clang cmake dpkg-dev
       - run: cargo build --release -p glyph-gpui
       - name: Package
         run: |
