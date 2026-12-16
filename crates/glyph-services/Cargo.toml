@@ -22,7 +22,6 @@ lopdf = "0.36.0"
 pdf-extract = "0.12"
 pdf_oxide = { version = "0.3.78", features = ["rendering"] }
 suppaftp = "6.2.0"
-ssh2 = "0.9.6"
 notify = "8.2.0"
 flume = "0.11"
 hmac = "0.12"
@@ -31,7 +30,14 @@ hex = "0.4"
 chrono = "0.4"
 uuid = { version = "1", features = ["v4"] }
 
+# ssh2(libssh2→openssl-sys) 按平台拆分：macOS 用 vendored-openssl 从源码为每个 arch 静态编 OpenSSL，
+# 这样 --target x86_64-apple-darwin(Intel) 那一半才能在 arm64 runner 上找到 OpenSSL，保住 universal dmg；
+# 其余平台维持系统 openssl，避免无谓的源码编译耗时。
+[target.'cfg(target_os = "macos")'.dependencies]
+ssh2 = { version = "0.9.6", features = ["vendored-openssl"] }
+
 [target.'cfg(not(target_os = "macos"))'.dependencies]
+ssh2 = "0.9.6"
 oar-ocr = { version = "0.9", features = ["auto-download"], optional = true }
 
 [target.'cfg(target_os = "macos")'.build-dependencies]

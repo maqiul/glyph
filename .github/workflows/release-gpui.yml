@@ -24,13 +24,28 @@ jobs:
       - name: Enable Windows Developer Mode
         shell: pwsh
         run: |
+          # 让跨盘 symlink 成立（顺带），真正的 panic 根因见下一步缺目录修复。
           reg add "HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock" /t REG_DWORD /f /v "AllowDevelopmentWithoutDevLicense" /d "1"
+      # 真正根因：ort-sys 的 copy_dylibs 会把 DirectML.dll 往 target\release\build 及其
+      # examples\、deps\ 三个目录各放一份；纯 bin 的 release 构建不会创建后两个目录，导致回退的
+      # fs::copy 目标目录缺失 → NotFound(3) panic（dynamic_link.rs:42）。先手动建好这两个目录。
+      - name: Precreate ort-sys dylib destination dirs
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path "$env:GITHUB_WORKSPACE\target\release\build\deps" | Out-Null
+          New-Item -ItemType Directory -Force -Path "$env:GITHUB_WORKSPACE\target\release\build\examples" | Out-Null
       - name: Build (release)
         env:
-          # 把 pyke onnxruntime 缓存挪到与 target 同盘(D)，即使 symlink 仍失败，回退的 fs::copy
-          # 也变成同盘拷贝，避开 C→D 跨盘那条会 NotFound panic 的路径。
           ORT_CACHE_DIR: ${{ github.workspace }}\target\ort-cache
         run: cargo build --release -p glyph-gpui
+      # package-windows.ps1 在 CI 下若找不到 makensis 会直接抛错，托管 runner 默认不带 NSIS。
+      - name: Install NSIS (makensis)
+        shell: pwsh
+        run: |
+          choco install nsis -y --no-progress
+          $nsis = "${env:ProgramFiles(x86)}\NSIS"
+          if (Test-Path "$nsis\makensis.exe") { $nsis | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append }
+          Get-Command makensis | Out-Host
       - name: Package
         shell: pwsh
         run: ./scripts/package-windows.ps1 -Version ("${{ github.ref_name }}" -replace '^v','') -TargetTriple x86_64-pc-windows-msvc
@@ -87,12 +102,15 @@ jobs:
         run: |
           # 容器以 root 运行，无需 sudo。nodejs/curl 供 check-version.mjs 与 rust-toolchain 使用；
           # clang/llvm 供 libspa-sys 的 bindgen；xkbcommon/wayland/xcb/x11/alsa/fontconfig 供 GPUI；
+          # wgpu→khronos-egl/ash 需 EGL/GL/Vulkan 开发包（否则报 Package egl was not found）；
           # pipewire-devel 供 xcap→libspa；mesa-libgbm/libdrm 供 softbuffer→gbm；dpkg 供 .deb 打包；binutils/xz 辅助。
           dnf install -y \
             git which curl wget file tar gcc gcc-c++ make pkgconf-pkg-config nodejs \
             clang clang-libs llvm cmake \
             openssl-devel libxkbcommon-devel wayland-devel libxcb-devel \
-            libX11-devel mesa-libgbm-devel libdrm-devel \
+            libX11-devel libXext-devel libXcursor-devel libXi-devel libXrandr-devel \
+            mesa-libgbm-devel libdrm-devel mesa-libEGL-devel mesa-libGL-devel \
+            vulkan-loader vulkan-devel \
             alsa-lib-devel fontconfig-devel freetype-devel \
             pipewire-devel \
             binutils xz dpkg
