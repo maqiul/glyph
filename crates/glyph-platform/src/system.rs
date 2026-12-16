@@ -1,6 +1,6 @@
 use std::error::Error;
 use std::io::Cursor;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use global_hotkey::hotkey::{Code, HotKey, Modifiers};
@@ -10,11 +10,13 @@ use tray_icon::{Icon, TrayIcon, TrayIconBuilder, TrayIconEvent};
 
 pub type SystemResult<T> = Result<T, Box<dyn Error + Send + Sync>>;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SystemEvent {
     Show,
     Quit,
     Screenshot,
+    /// 二次启动被单实例拦下后，转发给主实例：唤起窗口；Some(path) 时再按关联打开该文件。
+    OpenFile(Option<PathBuf>),
 }
 
 pub struct SystemServices {
@@ -29,6 +31,8 @@ impl SystemServices {
     }
     pub fn init() -> SystemResult<(Self, flume::Receiver<SystemEvent>)> {
         let (sender, receiver) = flume::unbounded();
+        // 主实例才走到这里：把事件发送端登记给单实例监听线程，供二次启动回流。
+        crate::single_instance::set_event_sender(sender.clone());
         let tray = match init_tray(sender.clone()) {
             Ok(tray) => tray,
             Err(error) => {

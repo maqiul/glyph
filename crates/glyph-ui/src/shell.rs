@@ -121,18 +121,12 @@ impl GlyphApp {
 
     fn on_system_event(&mut self, event: SystemEvent, cx: &mut Context<Self>) {
         match event {
-            SystemEvent::Show => {
-                let handle = self.main_window;
-                let hwnd = handle
-                    .update(cx, |_, window, _| native_window_handle(window))
-                    .ok()
-                    .flatten();
-                if let Some(hwnd) = hwnd {
-                    system::set_window_visible(hwnd, true);
+            SystemEvent::Show => self.raise_main_window(cx),
+            SystemEvent::OpenFile(path) => {
+                self.raise_main_window(cx);
+                if let Some(path) = path {
+                    self.route_path(&path, cx);
                 }
-                cx.activate(true);
-                let _ = handle.update(cx, |_, window, _| window.activate_window());
-                cx.refresh_windows();
             }
             SystemEvent::Quit => cx.quit(),
             SystemEvent::Screenshot => {
@@ -150,6 +144,21 @@ impl GlyphApp {
             }
         }
         cx.notify();
+    }
+
+    /// 把主窗口从托盘隐藏状态显示回前台并聚焦（托盘显示、全局快捷键、二次启动共用）。
+    fn raise_main_window(&mut self, cx: &mut Context<Self>) {
+        let handle = self.main_window;
+        let hwnd = handle
+            .update(cx, |_, window, _| native_window_handle(window))
+            .ok()
+            .flatten();
+        if let Some(hwnd) = hwnd {
+            system::set_window_visible(hwnd, true);
+        }
+        cx.activate(true);
+        let _ = handle.update(cx, |_, window, _| window.activate_window());
+        cx.refresh_windows();
     }
 
     fn select_tool(&mut self, tool: ToolId, cx: &mut Context<Self>) {
@@ -888,6 +897,10 @@ fn palette_items() -> Vec<PaletteItem> {
 
 pub fn run() {
     let initial_path = std::env::args_os().nth(1).map(PathBuf::from);
+    // 单实例：已有实例在跑时，把要打开的文件（若有）转发过去并唤起它，本进程直接退出。
+    if !glyph_platform::single_instance::acquire(initial_path.as_deref()) {
+        return;
+    }
     gpui_platform::application().run(|cx| {
         gpui_widgets::text_input::bind_keys(cx);
         gpui_widgets::text_area::bind_keys(cx);
