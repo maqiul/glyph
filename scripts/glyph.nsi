@@ -13,18 +13,19 @@ RequestExecutionLevel user
 
 Section "Glyph"
   SetOutPath "$INSTDIR"
-  File "${BINARY}"
-  File "${ICON}"
+  File /oname=glyph.exe "${BINARY}"
+  File /oname=glyph.ico "${ICON}"
   WriteUninstaller "$INSTDIR\uninstall.exe"
 
   CreateDirectory "$SMPROGRAMS\Glyph"
-  CreateShortcut "$SMPROGRAMS\Glyph\Glyph.lnk" "$INSTDIR\glyph-gpui.exe"
-  CreateShortcut "$SMPROGRAMS\Glyph\Uninstall Glyph.lnk" "$INSTDIR\uninstall.exe"
+  CreateShortCut "$SMPROGRAMS\Glyph\Glyph.lnk" "$INSTDIR\glyph.exe" "" "$INSTDIR\glyph.ico" 0
+  CreateShortCut "$SMPROGRAMS\Glyph\Uninstall Glyph.lnk" "$INSTDIR\uninstall.exe"
+  CreateShortCut "$DESKTOP\Glyph.lnk" "$INSTDIR\glyph.exe" "" "$INSTDIR\glyph.ico" 0
 
   WriteRegStr HKCU "Software\Classes\glyph.md" "" "Markdown Document"
   WriteRegStr HKCU "Software\Classes\glyph.md" "FriendlyTypeName" "Markdown Document"
-  WriteRegStr HKCU "Software\Classes\glyph.md\DefaultIcon" "" "$INSTDIR\glyph-gpui.exe,0"
-  WriteRegStr HKCU "Software\Classes\glyph.md\shell\open\command" "" '"$INSTDIR\glyph-gpui.exe" "%1"'
+  WriteRegStr HKCU "Software\Classes\glyph.md\DefaultIcon" "" "$INSTDIR\glyph.ico"
+  WriteRegStr HKCU "Software\Classes\glyph.md\shell\open\command" "" '"$INSTDIR\glyph.exe" "%1"'
   WriteRegStr HKCU "Software\Classes\.md" "" "glyph.md"
   WriteRegStr HKCU "Software\Classes\.markdown" "" "glyph.md"
   WriteRegStr HKCU "Software\Classes\.mdown" "" "glyph.md"
@@ -34,13 +35,14 @@ Section "Glyph"
 SectionEnd
 
 Section "Uninstall"
-  Delete "$INSTDIR\glyph-gpui.exe"
+  Delete "$INSTDIR\glyph.exe"
   Delete "$INSTDIR\glyph.ico"
   Delete "$INSTDIR\uninstall.exe"
   RMDir "$INSTDIR"
   Delete "$SMPROGRAMS\Glyph\Glyph.lnk"
   Delete "$SMPROGRAMS\Glyph\Uninstall Glyph.lnk"
   RMDir "$SMPROGRAMS\Glyph"
+  Delete "$DESKTOP\Glyph.lnk"
   DeleteRegKey HKCU "Software\Classes\glyph.md"
   DeleteRegValue HKCU "Software\Classes\.md" ""
   DeleteRegValue HKCU "Software\Classes\.markdown" ""
