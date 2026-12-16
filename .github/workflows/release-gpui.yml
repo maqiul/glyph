@@ -44,8 +44,12 @@ jobs:
         run: |
           choco install nsis -y --no-progress
           $nsis = "${env:ProgramFiles(x86)}\NSIS"
-          if (Test-Path "$nsis\makensis.exe") { $nsis | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append }
-          Get-Command makensis | Out-Host
+          # 用绝对路径自检：GITHUB_PATH 仅对后续 step 生效，本进程内 Get-Command/PATH 查不到属正常，
+          # 若在本 step 里 Get-Command makensis 会因 PATH 未刷新而误报失败。真正的解析交给下一步
+          # package-windows.ps1 通过已注册的 GITHUB_PATH 命中。
+          if (-not (Test-Path "$nsis\makensis.exe")) { throw "makensis.exe not found under $nsis after choco install" }
+          $nsis | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          Write-Output "Registered NSIS on PATH for following steps: $nsis\makensis.exe"
       - name: Package
         shell: pwsh
         run: ./scripts/package-windows.ps1 -Version ("${{ github.ref_name }}" -replace '^v','') -TargetTriple x86_64-pc-windows-msvc
