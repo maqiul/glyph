@@ -62,12 +62,18 @@ pub fn watermark_origin(
     (x.min(max_x) as i32, y.min(max_y) as i32)
 }
 
-const FONT_CANDIDATES: [(&str, u32); 6] = [
+const FONT_CANDIDATES: [(&str, u32); 10] = [
     ("C:\\Windows\\Fonts\\msyh.ttc", 0),
     ("C:\\Windows\\Fonts\\simhei.ttf", 0),
     ("C:\\Windows\\Fonts\\arial.ttf", 0),
     ("C:\\Windows\\Fonts\\segoeui.ttf", 0),
+    // macOS：PingFang/Helvetica 是 CFF(OpenType) 集合，ab_glyph 只解析 TrueType(glyf) 轮廓，
+    // 直接加载会失败；优先试 CJK 的 TrueType 集合（Hiragino/STHeiti），再退到拉丁 TrueType。
     ("/System/Library/Fonts/PingFang.ttc", 0),
+    ("/System/Library/Fonts/Hiragino Sans GB.ttc", 0),
+    ("/System/Library/Fonts/STHeiti Medium.ttc", 0),
+    ("/System/Library/Fonts/Supplemental/Arial.ttf", 0),
+    ("/System/Library/Fonts/Supplemental/Verdana.ttf", 0),
     ("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 0),
 ];
 
