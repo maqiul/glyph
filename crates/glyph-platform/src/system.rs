@@ -106,11 +106,19 @@ fn init_tray(sender: flume::Sender<SystemEvent>) -> SystemResult<Option<TrayIcon
     let quit_id = quit.id().clone();
 
     std::thread::spawn(move || {
-        while let Ok(event) = MenuEvent::receiver().recv_timeout(Duration::from_secs(1)) {
-            if event.id == show_id {
-                let _ = sender.send(SystemEvent::Show);
-            } else if event.id == quit_id {
-                let _ = sender.send(SystemEvent::Quit);
+        loop {
+            match MenuEvent::receiver().recv_timeout(Duration::from_secs(1)) {
+                Ok(event) => {
+                    if event.id == show_id {
+                        let _ = sender.send(SystemEvent::Show);
+                    } else if event.id == quit_id {
+                        let _ = sender.send(SystemEvent::Quit);
+                    }
+                }
+                // recv_timeout 的超时不是通道关闭：旧写法 `while let Ok(..)` 会让本线程在
+                // 启动 1 秒后退出，托盘「显示/退出」全部失效。只有通道断开才结束线程。
+                Err(error) if error.is_disconnected() => break,
+                Err(_) => {}
             }
         }
     });
@@ -127,13 +135,20 @@ fn init_tray(sender: flume::Sender<SystemEvent>) -> SystemResult<Option<TrayIcon
 
 fn spawn_tray_listener(sender: flume::Sender<SystemEvent>) {
     std::thread::spawn(move || {
-        while let Ok(event) = TrayIconEvent::receiver().recv_timeout(Duration::from_secs(1)) {
-            if let TrayIconEvent::Click {
-                button: tray_icon::MouseButton::Left,
-                ..
-            } = event
-            {
-                let _ = sender.send(SystemEvent::Show);
+        loop {
+            match TrayIconEvent::receiver().recv_timeout(Duration::from_secs(1)) {
+                Ok(event) => {
+                    if let TrayIconEvent::Click {
+                        button: tray_icon::MouseButton::Left,
+                        ..
+                    } = event
+                    {
+                        let _ = sender.send(SystemEvent::Show);
+                    }
+                }
+                // 同菜单监听线程：超时继续，仅通道断开才退出。
+                Err(error) if error.is_disconnected() => break,
+                Err(_) => {}
             }
         }
     });
