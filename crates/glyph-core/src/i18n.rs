@@ -296,6 +296,18 @@ pub fn tr(language: Language, key: &str) -> String {
         "dev.swap" => ("交换", "Swap"),
         "dev.clear" => ("清空", "Clear"),
         "dev.jsonPh" => ("粘贴 JSON…", "Paste JSON…"),
+        "dev.jsonAutoWrapped" => (
+            "粘贴内容含超长单行，已自动折行以保证界面流畅",
+            "Pasted text had an over-long single line; it was re-wrapped to keep the UI responsive",
+        ),
+        "dev.jsonNotWrappable" => (
+            "JSON 含超长字段（如 base64），折行会破坏内容，已回退上一次输入",
+            "The JSON has an over-long field (e.g. base64); wrapping it would corrupt the content, so the previous input was restored",
+        ),
+        "dev.jsonTooLarge" => (
+            "粘贴内容过大且不是合法 JSON，已回退（超长单行会冻结界面）",
+            "Pasted text is too large and is not valid JSON; reverted (an over-long single line freezes the UI)",
+        ),
         "dev.rootName" => ("根类型名", "Root name"),
         "dev.optNull" => ("null 可选", "null optional"),
         "dev.download" => ("下载", "Download"),

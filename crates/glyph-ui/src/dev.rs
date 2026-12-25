@@ -150,6 +150,8 @@ pub struct DevTool {
     json_output: Entity<TextArea>,
     /// 原版 `jsonOut`：折叠只改展示文本，复制和折叠基准都取这份完整内容
     json_full: String,
+    /// 上一次「不会冻结界面」的输入内容，粘贴被判为过大且无法折行时回退到它
+    json_prev_ok: String,
     /// 原版 `jsondiff` 面板：两份 JSON 的按路径结构对比
     jd_a: Entity<TextArea>,
     jd_b: Entity<TextArea>,
@@ -311,11 +313,25 @@ impl DevTool {
             list_search: cx
                 .new(|cx| TextInput::new(cx).placeholder(tr(language, "dev.httpSearchPh"))),
             list_open: true,
-            json_input: cx.new(|cx| {
-                CodeEditor::new(cx, CodeLanguage::Json)
-                    .placeholder(tr(language, "dev.input"))
-                    .height(px(240.))
-            }),
+            json_input: {
+                // 粘贴大 JSON 时 TextArea 会把整条超长行一次排完版，界面直接冻住（见 MAX_EDITOR_LINE
+                // 注释）。on_change 在 replace_text_in_range 内同步触发、下一帧才排版，所以在这里
+                // 改写就能赶在排版之前。闭包只有 &mut App，拿不到本实体，且此刻正在借出 TextArea，
+                // 故 defer 回 DevTool 处理。
+                let host = cx.entity().clone();
+                cx.new(move |cx| {
+                    CodeEditor::new(cx, CodeLanguage::Json)
+                        .placeholder(tr(language, "dev.input"))
+                        .height(px(240.))
+                        .on_change(move |text, window, cx| {
+                            let text = text.to_string();
+                            let host = host.clone();
+                            window.defer(cx, move |_, cx| {
+                                host.update(cx, |this, cx| this.keep_json_input_safe(text, cx));
+                            });
+                        })
+                })
+            },
             json_output: cx.new(|cx| {
                 // 原版 `<JsonViewer>` 是 CodeMirror `editable(false) + readOnly(true)`：能选中、滚动、复制，不能改
                 CodeEditor::new(cx, CodeLanguage::Json)
@@ -324,6 +340,7 @@ impl DevTool {
                     .height(px(320.))
             }),
             json_full: String::new(),
+            json_prev_ok: String::new(),
             jd_a: cx.new(|cx| {
                 TextArea::new(cx)
                     .placeholder(tr(language, "dev.origPh"))
@@ -890,6 +907,49 @@ impl DevTool {
             },
             cx,
         );
+    }
+
+    /// 保证 `json_input` 里不存在超长行：能按 JSON 解析的就无损重排成多行（换行在 JSON 里是空白），
+    /// 否则回退到上一次安全的内容并提示，避免 TextArea 整行排版把主线程吃满。
+    fn keep_json_input_safe(&mut self, text: String, cx: &mut Context<Self>) {
+        if !has_long_line(&text, MAX_EDITOR_LINE) {
+            self.json_prev_ok = text;
+            return;
+        }
+        let language = self.settings.read(cx).language;
+        let parsed = serde_json::from_str::<serde_json::Value>(&text);
+        let pretty = parsed
+            .as_ref()
+            .ok()
+            .and_then(|value| serde_json::to_string_pretty(value).ok());
+        let (shown, message, danger) = if parsed.is_err() {
+            (
+                self.json_prev_ok.clone(),
+                tr(language, "dev.jsonTooLarge"),
+                true,
+            )
+        } else if let Some(pretty) = pretty.filter(|pretty| !has_long_line(pretty, MAX_EDITOR_LINE))
+        {
+            self.json_prev_ok = pretty.clone();
+            (pretty, tr(language, "dev.jsonAutoWrapped"), false)
+        } else {
+            // 能解析却仍然折不下来说明有 base64 之类的超长字段，硬折进字符串里会改坏内容
+            (
+                self.json_prev_ok.clone(),
+                tr(language, "dev.jsonNotWrappable"),
+                true,
+            )
+        };
+        self.json_input.update(cx, |view, cx| {
+            view.set_text_silent(shown, cx);
+            view.set_scroll_offset(px(0.), cx);
+        });
+        if danger {
+            self.fail(message.clone());
+        }
+        let toast = ToastItem::new(message);
+        common::push_toast(self, cx, if danger { toast.danger() } else { toast });
+        cx.notify();
     }
 
     fn transform_json(&mut self, pretty: bool, cx: &mut Context<Self>) {
@@ -4569,16 +4629,61 @@ fn ts_types(input: &str, root: &str, opt_null: bool, ro: bool) -> Result<String,
     Ok(code)
 }
 
-// ---------------- 纯逻辑：折叠（对齐原版 JsonViewer 的 foldAll） ----------------
+// ---------------- 纯逻辑：超长单行防护 ----------------
+
+/// `gpui-widgets` 的 `TextArea::prepaint` 对每条逻辑行无条件整行 `shape_line`，没有视口裁剪，
+/// 所以卡死只取决于最长那一行，与总量无关。实测（debug 构建，真机 Ctrl+V，`IsHungAppWindow` 采样）：
+/// 单行 94KB/153KB 不冻；单行 250KB 冻 8s；380KB 冻 >34s 未恢复；1MB 冻 >112s 未恢复；
+/// 而 2.2MB / 12.6 万行（最长行 44 字符）与 2MB / 每行 2000 字符都全程不冻。
+/// 20_000 字符的行按该曲线远在最差安全档之内，超过就必须在进框之前折掉。
+const MAX_EDITOR_LINE: usize = 20_000;
+
+/// 是否存在需要防护的超长行。
+fn has_long_line(text: &str, limit: usize) -> bool {
+    text.split('\n').any(|line| line.len() > limit)
+}
+
+/// 只用于展示：把超过 `limit` 的行按字符边界硬折成真换行。复制 / 下载读的是
+/// `json_full` / `extra_full` 这份未折的原文，所以语义无损。
+fn wrap_for_display(text: &str, limit: usize) -> String {
+    if !has_long_line(text, limit) {
+        return text.to_string();
+    }
+    let mut out = String::with_capacity(text.len() + 1024);
+    for (index, line) in text.split('\n').enumerate() {
+        if index > 0 {
+            out.push('\n');
+        }
+        let mut rest = line;
+        let mut first = true;
+        while !rest.is_empty() {
+            if !first {
+                out.push('\n');
+            }
+            first = false;
+            let mut cut = rest.len().min(limit);
+            while cut > 0 && !rest.is_char_boundary(cut) {
+                cut -= 1;
+            }
+            let (head, tail) = rest.split_at(cut);
+            out.push_str(head);
+            rest = tail;
+        }
+    }
+    out
+}
 
 /// 写入展示用的文本框并归到顶部：`set_text_silent` 会把光标落到文末，渲染时视图跟着光标滚到底，
 /// 而原版 `JsonViewer` 换文档后停在第一行。
 fn write_output(area: &Entity<TextArea>, text: String, cx: &mut Context<DevTool>) {
+    let shown = wrap_for_display(&text, MAX_EDITOR_LINE);
     area.update(cx, |view, cx| {
-        view.set_text_silent(text, cx);
+        view.set_text_silent(shown, cx);
         view.set_scroll_offset(px(0.), cx);
     });
 }
+
+// ---------------- 纯逻辑：折叠（对齐原版 JsonViewer 的 foldAll） ----------------
 
 /// 把折叠结果写进展示用的文本框；空结果直接跳过，避免把占位提示折成乱码。
 fn apply_fold(area: &Entity<TextArea>, full: &str, folded: bool, cx: &mut Context<DevTool>) {
@@ -5295,6 +5400,28 @@ const COLOR_PALETTE: [&str; 24] = [
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn long_line_guard_looks_at_lines_not_total_size() {
+        assert!(!has_long_line(&"a".repeat(20_000), MAX_EDITOR_LINE));
+        assert!(has_long_line(&"a".repeat(20_001), MAX_EDITOR_LINE));
+        // 1.4MB 摊成十万行是安全的：卡死只取决于最长那一行，与总量无关
+        let many_lines = vec!["short line here"; 100_000].join("\n");
+        assert!(many_lines.len() > 1_000_000);
+        assert!(!has_long_line(&many_lines, MAX_EDITOR_LINE));
+    }
+
+    #[test]
+    fn wrap_for_display_splits_long_lines_without_breaking_characters() {
+        assert_eq!(wrap_for_display("ab\ncd", 10), "ab\ncd");
+        let source = "中文abc".repeat(6);
+        let wrapped = wrap_for_display(&source, 7);
+        assert!(wrapped.lines().count() > 1);
+        assert!(wrapped.lines().all(|line| line.len() <= 7));
+        assert_eq!(wrapped.replace('\n', ""), source);
+        // 折过的文本再折一次不会继续变碎
+        assert_eq!(wrap_for_display(&wrapped, 7), wrapped);
+    }
 
     #[test]
     fn fold_wraps_every_bracket_block_in_one_line() {
